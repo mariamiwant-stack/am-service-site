@@ -199,10 +199,10 @@ section[id]{scroll-margin-top:var(--nav-h)}
 /* industries */
 .inds{padding:clamp(70px,12vh,130px) 0;border-top:1px solid var(--line)}
 .inds-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,2.4vw,36px);align-items:start}
-.inds-cells{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.inds-cells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .cell{position:relative;text-align:left;min-height:clamp(92px,11vw,124px);padding:12px 12px 10px;border:1px solid var(--line);background:linear-gradient(180deg,#131517,#0e1011);display:flex;flex-direction:column;justify-content:space-between;transition:border-color .2s,background .2s,box-shadow .2s,transform .2s}
 .cell .mono{font-size:var(--t-mono-s);color:var(--dim);transition:color .2s}
-.cell b{display:block;font-family:var(--f-d);font-weight:700;text-transform:uppercase;font-size:var(--t-display-xs);line-height:1.04;letter-spacing:.01em}
+.cell b{display:block;font-family:var(--f-d);font-weight:700;text-transform:uppercase;font-size:var(--t-display-xs);line-height:1.04;letter-spacing:.01em;hyphens:auto;overflow-wrap:break-word}
 .cell::after{content:"";position:absolute;left:0;top:0;width:100%;height:2px;background:var(--signal);transform:scaleX(0);transform-origin:left;transition:transform .25s}
 .cell:hover,.cell:focus-visible{border-color:rgba(255,90,26,.7);background:linear-gradient(180deg,#1b1613,#120f0d);box-shadow:0 0 0 1px rgba(255,90,26,.35),0 0 34px -12px rgba(255,90,26,.55);transform:translateY(-2px)}
 .cell:hover::after,.cell:focus-visible::after,.cell[aria-pressed="true"]::after{transform:scaleX(1)}
@@ -298,6 +298,20 @@ section[id]{scroll-margin-top:var(--nav-h)}
   .nav-links{gap:14px}
   .srv{grid-template-columns:60px minmax(0,1fr) minmax(0,1fr) 30px}
 }
+@media (max-height:700px){
+  .belt-head{padding:1.2vh 0 .8vh}
+  .belt-note{display:none}
+  .eq{padding:12px 12px 14px;min-height:0}
+  .eq-vis{height:clamp(64px,15vh,150px);margin-bottom:10px}
+  .eq h3{margin-bottom:6px}
+  .eq p{line-height:1.42}
+  .eq-spec{padding-top:8px}
+}
+@media (max-width:1100px){
+  .years-list li:not(.on){display:none}
+  .years-list li{border-top:0;opacity:1;padding:8px 0}
+  .years-list li.on{border-top:1px solid var(--line)}
+}
 @media (max-width:980px){
   :root{
     --t-display-xl:clamp(3rem,9vw,5.6rem);
@@ -309,7 +323,7 @@ section[id]{scroll-margin-top:var(--nav-h)}
   .nav-tel{margin-left:auto}
   .hero-specs{grid-template-columns:repeat(3,1fr)}
   .hero-scroll{display:none}
-  .inds-grid{grid-template-columns:1fr}
+  .inds-grid{grid-template-columns:minmax(0,1fr)}
   .inds-panel{position:static;min-height:0}
   .pr-grid{grid-template-columns:repeat(2,1fr)}
   .pr,.pr-wide{grid-column:span 1}
@@ -362,7 +376,7 @@ section[id]{scroll-margin-top:var(--nav-h)}
   .eq-vis{height:110px}
   .portal{height:260vh}
   .years{height:310vh}
-  .inds-cells{grid-template-columns:1fr 1fr}
+  .inds-cells{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cell{min-height:86px}
   .pr-grid{grid-template-columns:1fr}
   .pr-wide{grid-column:span 1}
@@ -375,6 +389,9 @@ section[id]{scroll-margin-top:var(--nav-h)}
   .years-marks i:last-child b{transform:translateX(-100%)}
   .contact-addr{grid-template-columns:1fr}
   .ticker-track{padding:9px 0}
+}
+@media (max-width:350px){
+  .inds-cells{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
@@ -659,16 +676,16 @@ html.has-smooth{scroll-behavior:auto}
     <div class="inds-grid rv">
       <div class="inds-cells" id="indsCells" role="group" aria-label="Отрасли производства">
         <button class="cell" type="button" data-ind="krup" aria-pressed="false"><span class="mono">Отр. 01</span><b>Крупы и бакалея</b></button>
-        <button class="cell" type="button" data-ind="bum" aria-pressed="false"><span class="mono">Отр. 02</span><b>Бумажные производства</b></button>
-        <button class="cell" type="button" data-ind="bottle" aria-pressed="false"><span class="mono">Отр. 03</span><b>Бутилированная продукция</b></button>
+        <button class="cell" type="button" data-ind="bum" aria-pressed="false"><span class="mono">Отр. 02</span><b>Бумажные про­изводства</b></button>
+        <button class="cell" type="button" data-ind="bottle" aria-pressed="false"><span class="mono">Отр. 03</span><b>Бутилиро­ванная про­дукция</b></button>
         <button class="cell" type="button" data-ind="chem" aria-pressed="false"><span class="mono">Отр. 04</span><b>Бытовая химия</b></button>
-        <button class="cell" type="button" data-ind="sss" aria-pressed="true"><span class="mono">Отр. 05</span><b>Сухие строительные смеси</b></button>
+        <button class="cell" type="button" data-ind="sss" aria-pressed="true"><span class="mono">Отр. 05</span><b>Сухие строи­тельные смеси</b></button>
         <button class="cell" type="button" data-ind="sugar" aria-pressed="false"><span class="mono">Отр. 06</span><b>Производство сахара</b></button>
         <button class="cell" type="button" data-ind="peat" aria-pressed="false"><span class="mono">Отр. 07</span><b>Грунт и торф</b></button>
-        <button class="cell" type="button" data-ind="oil" aria-pressed="false"><span class="mono">Отр. 08</span><b>Масложировые производства</b></button>
-        <button class="cell" type="button" data-ind="flour" aria-pressed="false"><span class="mono">Отр. 09</span><b>Мукомольные производства</b></button>
+        <button class="cell" type="button" data-ind="oil" aria-pressed="false"><span class="mono">Отр. 08</span><b>Масло­жировые про­изводства</b></button>
+        <button class="cell" type="button" data-ind="flour" aria-pressed="false"><span class="mono">Отр. 09</span><b>Муко­мольные про­изводства</b></button>
         <button class="cell" type="button" data-ind="box" aria-pressed="false"><span class="mono">Отр. 10</span><b>Продукция в коробах</b></button>
-        <button class="cell" type="button" data-ind="veg" aria-pressed="false"><span class="mono">Отр. 11</span><b>Овощи и сельхозпродукция</b></button>
+        <button class="cell" type="button" data-ind="veg" aria-pressed="false"><span class="mono">Отр. 11</span><b>Овощи и сельхоз­продукция</b></button>
       </div>
       <div class="inds-panel" id="indsPanel" aria-live="polite">
         <span class="mono"><span id="indCode">Отр. 05</span><span>Типовое решение</span></span>
