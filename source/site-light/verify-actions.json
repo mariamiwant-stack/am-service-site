@@ -3,7 +3,7 @@
   {"type":"assert","selector":"#indTitle","property":"text","equals":"Продукция в коробах"},
   {"type":"assert","selector":"[data-ind=\"box\"]","property":"aria-pressed","equals":"true"},
   {"type":"click","selector":"#contactForm button[type=\"submit\"]"},
-  {"type":"assert","selector":"#formNote","property":"text","equals":"Укажите имя и способ связи — телефон или e-mail, чтобы мы могли ответить."},
+  {"type":"assert","selector":"#formNote","property":"text","equals":"Не хватает имени и способа связи. Добавьте имя и телефон или e-mail."},
   {"type":"fill","selector":"#cf-name","value":"Иван"},
   {"type":"fill","selector":"#cf-contact","value":"+7 900 000 00 00"},
   {"type":"assert","selector":"#cf-name","property":"aria-invalid","equals":"false"}
