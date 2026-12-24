@@ -43,19 +43,39 @@
   var progEl = document.getElementById('prog');
   var tickerSkew = document.getElementById('tickerSkew');
 
+  var geo = {};
+  var heroH = 0;
+  var heroBgY = null, heroInnerY = null, lastHeroP = -1;
+  function measureGeo() {
+    var ids = ['arm', 'belt', 'portal', 'years'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = sections[ids[i]];
+      if (!el) continue;
+      var r = el.getBoundingClientRect();
+      geo[ids[i]] = { top: r.top + window.scrollY, total: el.offsetHeight - window.innerHeight };
+    }
+    var hero = document.querySelector('.hero');
+    heroH = hero ? hero.offsetHeight : 0;
+    lastHeroP = -1;
+  }
+  var curY = 0;              // last known scroll offset (never read back from the DOM mid-frame)
   function progressOf(el) {
     if (!el) return 0;
-    var r = el.getBoundingClientRect();
-    var total = el.offsetHeight - window.innerHeight;
-    if (total <= 0) return 0;
-    return clamp(-r.top / total, 0, 1);
+    var g = geo[el.getAttribute('data-scrolly')];
+    if (!g) return 0;
+    if (g.total <= 0) return 0;
+    return clamp((curY - g.top) / g.total, 0, 1);
   }
+  var maxY = 0;
   function maxScroll() {
-    return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    return maxY;
+  }
+  function measureScroll() {
+    maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   }
 
   /* ---------------------------------------------------------- SMOOTH SCROLL */
-  var ss = { enabled: false, target: 0, current: 0, raf: 0, last: 0, progY: -1 };
+  var ss = { enabled: false, target: 0, current: 0, last: 0, progY: -1, checkNative: false, ownScroll: false };
 
   function onWheel(e) {
     if (e.ctrlKey || e.defaultPrevented) return;
@@ -64,36 +84,24 @@
     else if (e.deltaMode === 2) d *= window.innerHeight;
     if (!d) return;
     e.preventDefault();
-    ss.target = clamp(ss.target + d, 0, maxScroll());
+    ss.target = clamp(ss.target + d, 0, maxY);
     kickSmooth();
   }
-  function onNativeScroll() {
-    if (!ss.enabled) return;
-    if (Math.abs(window.scrollY - ss.progY) > 3) {
-      ss.target = ss.current = window.scrollY;
+  function onScrollEvent() {
+    // no DOM read here: a scroll handler runs after rAF writes, so reading scrollY
+    // would force a style/layout pass. A scroll caused by our own scrollTo is expected
+    // and needs no sync; only foreign scrolls (keyboard / scrollbar) set the sync flag.
+    if (ss.enabled) {
+      if (ss.ownScroll) ss.ownScroll = false;
+      else ss.checkNative = true;
     }
+    wake();
   }
   function kickSmooth() {
-    if (!ss.raf) {
-      ss.last = performance.now();
-      ss.raf = requestAnimationFrame(smoothTick);
+    if (!raf) {
+      ss.last = 0;
+      wake();
     }
-  }
-  function smoothTick(now) {
-    var dt = Math.min(0.05, Math.max(0.001, (now - ss.last) / 1000));
-    ss.last = now;
-    var k = 1 - Math.exp(-13 * dt);
-    ss.current = lerp(ss.current, ss.target, k);
-    if (Math.abs(ss.target - ss.current) < 0.4) {
-      ss.current = ss.target;
-      ss.progY = ss.current;
-      window.scrollTo(0, ss.current);
-      ss.raf = 0;
-      return;
-    }
-    ss.progY = ss.current;
-    window.scrollTo(0, ss.current);
-    ss.raf = requestAnimationFrame(smoothTick);
   }
   function scrollToY(y) {
     y = clamp(y, 0, maxScroll());
@@ -111,7 +119,6 @@
     document.documentElement.classList.add('has-smooth');
     ss.target = ss.current = window.scrollY;
     window.addEventListener('wheel', onWheel, { passive: false });
-    window.addEventListener('scroll', onNativeScroll, { passive: true });
   }
   function initAnchors() {
     var links = document.querySelectorAll('a[href^="#"]');
@@ -139,6 +146,10 @@
   var armP = 0;
   var lastArmKey = '';
   var bgCanvas = null, bgCtx = null, bgKey = '';
+  var armL = null;                 // cached layout (rebuilt on resize)
+  var rollerSprite = null, rollerR = 0;   // pre-rendered roller disc
+  var beamDash = [0, 0];
+  var tipX = 0, tipY = 0;          // scratch (no per-frame objects)
 
   function resizeCanvas() {
     if (!cv || !ctx) return;
@@ -150,6 +161,46 @@
     cv.height = Math.round(H * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     bgKey = '';
+    armL = null;
+    rollerSprite = null;
+  }
+
+  function buildRollerSprite(s) {
+    var rad = 13 * s, lw = 1.5 * s;
+    var rr = rad + lw + 0.5;
+    rollerR = rr;
+    var px = Math.ceil(rr * 2 * DPR);
+    if (!rollerSprite) rollerSprite = document.createElement('canvas');
+    rollerSprite.width = px;
+    rollerSprite.height = px;
+    var b = rollerSprite.getContext('2d');
+    b.setTransform(DPR, 0, 0, DPR, 0, 0);
+    b.clearRect(0, 0, rr * 2, rr * 2);
+    b.beginPath();
+    b.arc(rr, rr, rad, 0, Math.PI * 2);
+    b.fillStyle = PAL.roller; b.fill();
+    b.strokeStyle = PAL.rollerStroke; b.lineWidth = lw; b.stroke();
+  }
+
+  function drawJoint(x, y, r, s) {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#0a0b0c'; ctx.fill();
+    ctx.strokeStyle = '#ff5a1a'; ctx.lineWidth = 3.5 * s; ctx.stroke();
+  }
+
+  function drawArmBox(cx, cy, alpha, boxW, boxH, s) {
+    var x = cx - boxW / 2, y = cy - boxH / 2;
+    if (alpha !== undefined) ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#c7aa80';
+    ctx.fillRect(x, y, boxW, boxH);
+    ctx.fillStyle = 'rgba(10,11,12,.28)';
+    ctx.fillRect(cx - 3 * s, y, 6 * s, boxH);
+    ctx.fillStyle = PAL.boxTop;
+    ctx.fillRect(x, y, boxW, 3 * s);
+    ctx.strokeStyle = PAL.boxStroke;
+    ctx.lineWidth = 1.4 * s;
+    ctx.strokeRect(x, y, boxW, boxH);
+    if (alpha !== undefined) ctx.globalAlpha = 1;
   }
 
   function armLayout() {
@@ -284,6 +335,7 @@
       b.stroke();
     });
 
+    buildRollerSprite(s);
     bgKey = L.key;
   }
 
@@ -311,15 +363,23 @@
     }
   }
 
+  function slotX(i, palletX, boxW, s) {
+    return palletX + (((i % 2) === 0) ? -(boxW / 2 + 1.5 * s) : (boxW / 2 + 1.5 * s));
+  }
+  function slotY(i, groundY, palletH, boxH) {
+    return groundY - palletH - boxH / 2 - Math.floor(i / 2) * boxH;
+  }
+
   function drawArm(p, time) {
     if (!ctx || !W || !H) return;
-    var L = armLayout();
+    var L = armL || (armL = armLayout());
     if (!isFinite(L.baseX) || !isFinite(L.groundY) || !isFinite(L.s)) return;
     if (L.key !== bgKey) renderArmBg(L);
     var s = L.s;
-    var groundY = L.groundY, beltY = L.beltY, palletX = L.palletX, baseX = L.baseX, pickX = L.pickX;
+    var groundY = L.groundY, beltY = L.beltY, palletX = L.palletX, pickX = L.pickX;
     var convX0 = L.convX0, boxW = L.boxW, boxH = L.boxH, yHigh = L.yHigh;
-    var N = 10, COLS = 2;
+    var palletH = L.palletH;
+    var N = 10;
 
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(bgCanvas, 0, 0, W, H);
@@ -327,120 +387,98 @@
     var k = p >= 1 ? N - 1 : Math.min(N - 1, Math.floor(p * N));
     var t = p >= 1 ? 1 : p * N - k;
 
-    // rollers (animated)
+    // rollers: pre-rendered disc + batched spokes (no per-roller save/rotate)
     var beltDist = reduce ? 40 : time * 0.045;
     var rad = 13 * s;
-    for (var rx = convX0 - 4 * s; rx < W + rad; rx += 33 * s) {
-      var cy = beltY + rad + 5 * s;
-      ctx.beginPath();
-      ctx.arc(rx, cy, rad, 0, Math.PI * 2);
-      ctx.fillStyle = PAL.roller; ctx.fill();
-      ctx.strokeStyle = PAL.rollerStroke; ctx.lineWidth = 1.5 * s; ctx.stroke();
-      var ang = beltDist / rad;
-      ctx.save();
-      ctx.translate(rx, cy);
-      ctx.rotate(ang);
-      ctx.strokeStyle = PAL.spoke; ctx.lineWidth = 1.2 * s;
-      ctx.beginPath();
-      ctx.moveTo(-rad * 0.7, 0); ctx.lineTo(rad * 0.7, 0);
-      ctx.moveTo(0, -rad * 0.7); ctx.lineTo(0, rad * 0.7);
-      ctx.stroke();
-      ctx.restore();
+    var cyR = beltY + rad + 5 * s;
+    var ang = beltDist / rad, ca = Math.cos(ang), sa = Math.sin(ang);
+    var sp = rad * 0.7;
+    var rx0 = convX0 - 4 * s, rstep = 33 * s;
+    for (var rx = rx0; rx < W + rad; rx += rstep) {
+      if (rollerSprite) ctx.drawImage(rollerSprite, rx - rollerR, cyR - rollerR, rollerR * 2, rollerR * 2);
     }
+    ctx.strokeStyle = PAL.spoke; ctx.lineWidth = 1.2 * s;
+    ctx.beginPath();
+    for (rx = rx0; rx < W + rad; rx += rstep) {
+      ctx.moveTo(rx - sp * ca, cyR - sp * sa); ctx.lineTo(rx + sp * ca, cyR + sp * sa);
+      ctx.moveTo(rx + sp * sa, cyR - sp * ca); ctx.lineTo(rx - sp * sa, cyR + sp * ca);
+    }
+    ctx.stroke();
 
     // pickup sensor beam
-    var beamAlpha = (t >= 0.28 && t < 0.42) ? 0.8 : 0.26;
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,90,26,' + beamAlpha + ')';
+    ctx.strokeStyle = (t >= 0.28 && t < 0.42) ? 'rgba(255,90,26,0.8)' : 'rgba(255,90,26,0.26)';
     ctx.lineWidth = 1.4 * s;
-    ctx.setLineDash([5 * s, 5 * s]);
+    beamDash[0] = 5 * s; beamDash[1] = 5 * s;
+    ctx.setLineDash(beamDash);
     ctx.beginPath(); ctx.moveTo(pickX, beltY); ctx.lineTo(pickX, beltY - 155 * s); ctx.stroke();
     ctx.restore();
-
-    function drawBox(cx, cy, alpha) {
-      var x = cx - boxW / 2, y = cy - boxH / 2;
-      if (alpha !== undefined) ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#c7aa80';
-      ctx.fillRect(x, y, boxW, boxH);
-      ctx.fillStyle = 'rgba(10,11,12,.28)';
-      ctx.fillRect(cx - 3 * s, y, 6 * s, boxH);
-      ctx.fillStyle = PAL.boxTop;
-      ctx.fillRect(x, y, boxW, 3 * s);
-      ctx.strokeStyle = PAL.boxStroke;
-      ctx.lineWidth = 1.4 * s;
-      ctx.strokeRect(x, y, boxW, boxH);
-      if (alpha !== undefined) ctx.globalAlpha = 1;
-    }
 
     // drifting boxes on the belt
     if (!reduce) {
       var span = pickX - convX0 + 40 * s;
       for (var j = 0; j < 3; j++) {
         var bx = convX0 + ((j * 150 * s + beltDist * 1.4) % span);
-        drawBox(bx, beltY - boxH / 2, 0.38);
+        drawArmBox(bx, beltY - boxH / 2, 0.38, boxW, boxH, s);
       }
     }
 
-    function slotPos(i) {
-      var layer = Math.floor(i / COLS);
-      var col = i % COLS;
-      return {
-        x: palletX + (col === 0 ? -(boxW / 2 + 1.5 * s) : (boxW / 2 + 1.5 * s)),
-        y: groundY - L.palletH - boxH / 2 - layer * boxH
-      };
-    }
-
-    var A = { x: pickX, y: beltY - boxH / 2 };
-    var B = { x: pickX, y: yHigh };
-    var D = slotPos(k);
-    var C = { x: D.x, y: yHigh };
-    var prevUp = k === 0 ? A : { x: slotPos(k - 1).x, y: yHigh };
-    var tip;
+    var ax = pickX, ay = beltY - boxH / 2;
+    var dxS = slotX(k, palletX, boxW, s);
+    var dyS = slotY(k, groundY, palletH, boxH);
 
     if (t < 0.28) {
+      var pux, puy;
+      if (k === 0) { pux = ax; puy = ay; } else { pux = slotX(k - 1, palletX, boxW, s); puy = yHigh; }
       var u = smooth(t / 0.28);
-      tip = { x: lerp(prevUp.x, A.x, u), y: lerp(prevUp.y, A.y, u) - Math.sin(u * Math.PI) * 28 * s };
+      tipX = lerp(pux, ax, u);
+      tipY = lerp(puy, ay, u) - Math.sin(u * Math.PI) * 28 * s;
     } else if (t < 0.42) {
       var u1 = smooth((t - 0.28) / 0.14);
-      tip = { x: A.x, y: lerp(A.y, B.y, u1) };
+      tipX = ax;
+      tipY = lerp(ay, yHigh, u1);
     } else if (t < 0.62) {
       var u2 = smooth((t - 0.42) / 0.2);
-      var cxp = (B.x + C.x) / 2, cyp = yHigh - 46 * s;
+      var cxp = (ax + dxS) / 2, cyp = yHigh - 46 * s;
       var a1 = (1 - u2) * (1 - u2), a2 = 2 * (1 - u2) * u2, a3 = u2 * u2;
-      tip = { x: a1 * B.x + a2 * cxp + a3 * C.x, y: a1 * B.y + a2 * cyp + a3 * C.y };
+      tipX = a1 * ax + a2 * cxp + a3 * dxS;
+      tipY = a1 * yHigh + a2 * cyp + a3 * yHigh;
     } else if (t < 0.84) {
       var u3 = smooth((t - 0.62) / 0.22);
-      tip = { x: C.x, y: lerp(C.y, D.y, u3) };
+      tipX = dxS;
+      tipY = lerp(yHigh, dyS, u3);
     } else {
       var u4 = smooth((t - 0.84) / 0.16);
-      tip = { x: D.x, y: lerp(D.y, C.y, u4) };
+      tipX = dxS;
+      tipY = lerp(dyS, yHigh, u4);
     }
 
     // placed boxes
     var placed = p >= 1 ? N : k + (t >= 0.84 ? 1 : 0);
-    for (var i = 0; i < Math.min(placed, N); i++) {
-      var sp = slotPos(i);
-      drawBox(sp.x, sp.y);
+    var nPlaced = Math.min(placed, N);
+    for (var i = 0; i < nPlaced; i++) {
+      drawArmBox(slotX(i, palletX, boxW, s), slotY(i, groundY, palletH, boxH), undefined, boxW, boxH, s);
     }
 
     // stretch film over the finished stack
     var wrap = smooth((p - 0.95) / 0.05);
     if (wrap > 0) {
-      var stackTop = groundY - L.palletH - 5 * boxH - 8 * s;
+      var stackTop = groundY - palletH - 5 * boxH - 8 * s;
       var stackL = palletX - boxW - 9 * s, stackR = palletX + boxW + 9 * s;
+      var stackH = groundY - palletH - stackTop;
       ctx.save();
       ctx.globalAlpha = wrap;
       ctx.beginPath();
-      ctx.rect(stackL, stackTop, stackR - stackL, groundY - L.palletH - stackTop);
+      ctx.rect(stackL, stackTop, stackR - stackL, stackH);
       ctx.clip();
       ctx.fillStyle = PAL.filmFill;
-      ctx.fillRect(stackL, stackTop, stackR - stackL, groundY - L.palletH - stackTop);
+      ctx.fillRect(stackL, stackTop, stackR - stackL, stackH);
       ctx.strokeStyle = PAL.filmLine;
       ctx.lineWidth = 4 * s;
       for (var sh = stackL - 240 * s; sh < stackR + 60 * s; sh += 30 * s) {
         ctx.beginPath();
-        ctx.moveTo(sh, groundY - L.palletH);
-        ctx.lineTo(sh + (groundY - L.palletH - stackTop), stackTop);
+        ctx.moveTo(sh, groundY - palletH);
+        ctx.lineTo(sh + stackH, stackTop);
         ctx.stroke();
       }
       ctx.restore();
@@ -448,14 +486,14 @@
       ctx.globalAlpha = wrap;
       ctx.strokeStyle = PAL.filmBorder;
       ctx.lineWidth = 1.5 * s;
-      ctx.strokeRect(stackL, stackTop, stackR - stackL, groundY - L.palletH - stackTop);
+      ctx.strokeRect(stackL, stackTop, stackR - stackL, stackH);
       ctx.restore();
     }
 
     // ---- robot arm (IK) ----
     var shoulderX = L.shoulderX, shoulderY = L.shoulderY, L1 = L.L1, L2 = L.L2;
-    var wrist = { x: tip.x, y: tip.y - 30 * s };
-    var dx = wrist.x - shoulderX, dy = wrist.y - shoulderY;
+    var wristX = tipX, wristY = tipY - 30 * s;
+    var dx = wristX - shoulderX, dy = wristY - shoulderY;
     var dist = Math.hypot(dx, dy);
     var maxD = L1 + L2 - 1, minD = Math.abs(L1 - L2) + 1;
     var dcl = clamp(dist, minD, maxD);
@@ -463,11 +501,12 @@
     var cosA = (L1 * L1 + dcl * dcl - L2 * L2) / (2 * L1 * dcl);
     var angIK = Math.acos(clamp(cosA, -1, 1));
     var a1r = a - angIK;
-    var elbow = { x: shoulderX + Math.cos(a1r) * L1, y: shoulderY + Math.sin(a1r) * L1 };
-    var wristEff = wrist;
+    var ex = shoulderX + Math.cos(a1r) * L1, ey = shoulderY + Math.sin(a1r) * L1;
+    var wx = wristX, wy = wristY;
     if (dist > maxD) {
       var kk = maxD / dist;
-      wristEff = { x: shoulderX + dx * kk, y: shoulderY + dy * kk };
+      wx = shoulderX + dx * kk;
+      wy = shoulderY + dy * kk;
     }
 
     // cable
@@ -475,42 +514,37 @@
     ctx.lineWidth = 2 * s;
     ctx.beginPath();
     ctx.moveTo(shoulderX, shoulderY - 8 * s);
-    ctx.quadraticCurveTo((shoulderX + elbow.x) / 2, Math.min(shoulderY, elbow.y) - 74 * s, elbow.x, elbow.y - 6 * s);
+    ctx.quadraticCurveTo((shoulderX + ex) / 2, Math.min(shoulderY, ey) - 74 * s, ex, ey - 6 * s);
     ctx.stroke();
 
     // segments
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#ff5a1a';
     ctx.lineWidth = 26 * s;
-    ctx.beginPath(); ctx.moveTo(shoulderX, shoulderY); ctx.lineTo(elbow.x, elbow.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(shoulderX, shoulderY); ctx.lineTo(ex, ey); ctx.stroke();
     ctx.strokeStyle = '#ff6c2e';
     ctx.lineWidth = 19 * s;
-    ctx.beginPath(); ctx.moveTo(elbow.x, elbow.y); ctx.lineTo(wristEff.x, wristEff.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(wx, wy); ctx.stroke();
     ctx.strokeStyle = PAL.armHi;
     ctx.lineWidth = 5 * s;
     ctx.beginPath();
-    ctx.moveTo(lerp(shoulderX, elbow.x, 0.08), lerp(shoulderY, elbow.y, 0.08));
-    ctx.lineTo(lerp(shoulderX, elbow.x, 0.92), lerp(shoulderY, elbow.y, 0.92));
+    ctx.moveTo(lerp(shoulderX, ex, 0.08), lerp(shoulderY, ey, 0.08));
+    ctx.lineTo(lerp(shoulderX, ex, 0.92), lerp(shoulderY, ey, 0.92));
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(lerp(elbow.x, wristEff.x, 0.1), lerp(elbow.y, wristEff.y, 0.1));
-    ctx.lineTo(lerp(elbow.x, wristEff.x, 0.9), lerp(elbow.y, wristEff.y, 0.9));
+    ctx.moveTo(lerp(ex, wx, 0.1), lerp(ey, wy, 0.1));
+    ctx.lineTo(lerp(ex, wx, 0.9), lerp(ey, wy, 0.9));
     ctx.stroke();
 
-    function joint(x, y, r) {
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = '#0a0b0c'; ctx.fill();
-      ctx.strokeStyle = '#ff5a1a'; ctx.lineWidth = 3.5 * s; ctx.stroke();
-    }
-    joint(shoulderX, shoulderY, 15 * s);
-    joint(elbow.x, elbow.y, 12 * s);
-    joint(wristEff.x, wristEff.y, 8 * s);
+    drawJoint(shoulderX, shoulderY, 15 * s, s);
+    drawJoint(ex, ey, 12 * s, s);
+    drawJoint(wx, wy, 8 * s, s);
     ctx.beginPath(); ctx.arc(shoulderX, shoulderY, 5 * s, 0, Math.PI * 2);
     ctx.fillStyle = '#ff5a1a'; ctx.fill();
 
     // gripper
-    var gx = wristEff.x, gy = wristEff.y;
-    var barY = tip.y - boxH / 2 - 5 * s;
+    var gx = wx, gy = wy;
+    var barY = tipY - boxH / 2 - 5 * s;
     ctx.strokeStyle = '#9aa1a6';
     ctx.lineWidth = 5 * s;
     ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx, barY); ctx.stroke();
@@ -522,10 +556,10 @@
 
     // carried box
     if (t >= 0.28 && t < 0.84) {
-      drawBox(tip.x, tip.y);
+      drawArmBox(tipX, tipY, undefined, boxW, boxH, s);
       ctx.fillStyle = PAL.cup;
-      ctx.fillRect(tip.x - boxW * 0.34, barY + 4 * s, 8 * s, 5 * s);
-      ctx.fillRect(tip.x + boxW * 0.34 - 8 * s, barY + 4 * s, 8 * s, 5 * s);
+      ctx.fillRect(tipX - boxW * 0.34, barY + 4 * s, 8 * s, 5 * s);
+      ctx.fillRect(tipX + boxW * 0.34 - 8 * s, barY + 4 * s, 8 * s, 5 * s);
     }
   }
 
@@ -759,9 +793,10 @@
     });
     railActive = -1;
   }
-  function updateRail() {
+  function updateRail(y) {
     if (!railLinks.length) return;
-    var y = window.scrollY + window.innerHeight * 0.42;
+    if (y === undefined) y = window.scrollY;
+    y += window.innerHeight * 0.42;
     var active = 0;
     for (var i = 0; i < railTops.length; i++) {
       if (railTops[i] <= y) active = i;
@@ -818,12 +853,31 @@
     if (!rvEls.length) return;
     if (useMotion) {
       gsap.set(rvEls, { opacity: 0, y: 22 });
-      ScrollTrigger.batch(rvEls, {
-        start: 'top 90%',
-        onEnter: function (els) {
-          gsap.to(els, { opacity: 1, y: 0, duration: 0.8, stagger: 0.06, ease: 'power3.out', overwrite: true });
-        }
-      });
+      if ('IntersectionObserver' in window) {
+        var pending = rvEls.slice();
+        var take = function (el, batch) {
+          var k = pending.indexOf(el);
+          if (k < 0) return;
+          pending.splice(k, 1);
+          bio.unobserve(el);
+          batch.push(el);
+        };
+        var bio = new IntersectionObserver(function (entries) {
+          var batch = [];
+          for (var i = 0; i < entries.length; i++) {
+            if (entries[i].isIntersecting || entries[i].boundingClientRect.top < 0) take(entries[i].target, batch);
+          }
+          // a jump (keyboard End, script scroll) skips elements without them ever intersecting:
+          // reveal anything already above the viewport, as the previous ScrollTrigger batch did
+          for (var j = pending.length - 1; j >= 0; j--) {
+            if (pending[j].getBoundingClientRect().bottom <= 0) take(pending[j], batch);
+          }
+          if (batch.length) gsap.to(batch, { opacity: 1, y: 0, duration: 0.8, stagger: 0.06, ease: 'power3.out', overwrite: true });
+        }, { rootMargin: '0px 0px -10% 0px' });
+        rvEls.forEach(function (el) { bio.observe(el); });
+      } else {
+        gsap.to(rvEls, { opacity: 1, y: 0, duration: 0.8, stagger: 0.06, ease: 'power3.out', overwrite: true });
+      }
     } else if ('IntersectionObserver' in window && !reduce) {
       var io = new IntersectionObserver(function (entries) {
         entries.forEach(function (en) {
@@ -840,22 +894,27 @@
   }
 
   /* ------------------------------------------------------------- MAIN LOOP */
-  var ticking = false;
+  var raf = 0;                     // one frame scheduler for scroll / chrome / canvas
   var armVisible = false;
   var lastScrollY = window.scrollY;
   var vel = 0;
   var lastSkew = 0;
   var lastProg = -1;
+  var lastArmT = 0;
+  var lastArmP = -1;
 
-  function updateChrome() {
-    ticking = false;
-    var max = maxScroll();
-    var v = max > 0 ? clamp(window.scrollY / max, 0, 1) : 0;
+  function wake() {
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+
+  function updateChrome(y) {
+    if (y === undefined) y = window.scrollY;
+    var v = maxY > 0 ? clamp(y / maxY, 0, 1) : 0;
     if (progEl && Math.abs(v - lastProg) > 0.0004) {
       lastProg = v;
       progEl.style.transform = 'scaleX(' + v.toFixed(4) + ')';
     }
-    updateRail();
+    updateRail(y);
     if (!useMotion) {
       setArm(progressOf(sections.arm));
       drawBelt(progressOf(sections.belt));
@@ -863,15 +922,44 @@
       drawYears(progressOf(sections.years));
     }
   }
-  function onScroll() {
-    if (!ticking) {
-      ticking = true;
-      requestAnimationFrame(updateChrome);
-    }
-  }
 
-  function frame(now) {
-    var y = window.scrollY;
+  function tick(now) {
+    raf = 0;
+    var y;
+    // 0. native-scroll sync (keyboard / scrollbar): read the real offset once, before any writes
+    if (ss.enabled && ss.checkNative) {
+      ss.checkNative = false;
+      var actual = window.scrollY;
+      if (Math.abs(actual - ss.progY) > 3) {
+        ss.target = ss.current = actual;
+        ss.last = 0;
+      }
+    }
+    // 1. smooth scroll step (wheel inertia)
+    if (ss.enabled) {
+      if (ss.current !== ss.target) {
+        if (!ss.last) ss.last = now - 16;
+        var dt = Math.min(0.05, Math.max(0.001, (now - ss.last) / 1000));
+        ss.last = now;
+        var k = 1 - Math.exp(-13 * dt);
+        ss.current = lerp(ss.current, ss.target, k);
+        if (Math.abs(ss.target - ss.current) < 0.4) ss.current = ss.target;
+      } else {
+        ss.last = 0;
+      }
+      y = ss.current;
+      ss.ownScroll = false;
+      if (y !== ss.progY) {
+        ss.progY = y;
+        ss.ownScroll = true;
+        window.scrollTo(0, y);
+      }
+    } else {
+      // no custom smooth scroll (touch / reduced motion): read the offset before any write
+      y = window.scrollY;
+    }
+    curY = y;
+    // 2. velocity + ticker skew
     var dy = y - lastScrollY;
     lastScrollY = y;
     vel = lerp(vel, dy, 0.14);
@@ -882,10 +970,45 @@
         tickerSkew.style.transform = sk === 0 ? '' : 'skewX(' + sk.toFixed(2) + 'deg)';
       }
     }
-    if (armVisible && sections.arm) {
-      drawArm(armP, now);
+    // 3. progress bar, rail, (non-GSAP scenes) — cached geometry
+    updateChrome(y);
+    // 3b. scroll scenes: target from cached geometry, expo-out chase (same feel as GSAP scrub)
+    var scenesBusy = false;
+    for (var si = 0; si < sceneList.length; si++) {
+      var sc = sceneList[si];
+      if (!sc.el) continue;
+      var tp = progressOf(sc.el);
+      if (tp !== sc.target) { sc.target = tp; sc.from = sc.cur; sc.to = tp; sc.t0 = now; sc.done = false; }
+      if (!sc.done) {
+        var frac = (now - sc.t0) / (sc.dur * 1000);
+        if (frac >= 1) { sc.cur = sc.to; sc.done = true; }
+        else sc.cur = sc.from + (sc.to - sc.from) * (1 - Math.pow(2, -10 * frac));
+        sc.apply(sc.cur);
+        if (!sc.done) scenesBusy = true;
+      }
     }
-    requestAnimationFrame(frame);
+    // 3c. hero parallax (transform only, no ScrollTrigger)
+    if (heroBgY || heroInnerY) {
+      var hp = heroH > 0 ? clamp(y / heroH, 0, 1) : 0;
+      if (hp !== lastHeroP) {
+        lastHeroP = hp;
+        if (heroBgY) heroBgY(hp * 14);
+        if (heroInnerY) heroInnerY(hp * -6);
+      }
+    }
+    // 4. canvas: progress change redraws at once, idle animation capped at ~120 Hz
+    if (armVisible) {
+      if (reduce) {
+        if (armP !== lastArmP) { lastArmP = armP; drawArm(armP, now); }
+      } else if (armP !== lastArmP || now - lastArmT >= 7.5) {
+        lastArmT = now; lastArmP = armP;
+        drawArm(armP, now);
+      }
+    }
+    // 5. sleep when nothing needs a frame
+    var busy = (ss.enabled && ss.current !== ss.target) || scenesBusy || (armVisible && !reduce) ||
+      Math.abs(vel) > 0.02 || Math.abs(lastSkew) > 0.05;
+    if (busy) raf = requestAnimationFrame(tick);
   }
 
   function initIntro() {
@@ -904,47 +1027,48 @@
       .from('.hero-specs > div', { opacity: 0, y: 16, duration: 0.65, stagger: 0.07 }, 0.65);
   }
 
-  function initGSAPScroll() {
+  /* scroll scenes: progress target comes from cached geometry; the chase uses the same
+     expo-out easing GSAP applies to its scrub tween (duration = former scrub value) */
+  var sceneList = [];
+  function initScenes() {
     if (!useMotion) return;
+    sceneList = [
+      { el: sections.arm, dur: 0.25, apply: function (p) { setArm(p); } },
+      { el: sections.belt, dur: 0.2, apply: function (p) { drawBelt(p); } },
+      { el: sections.portal, dur: 0.2, apply: function (p) { drawPortal(p); } },
+      { el: sections.years, dur: 0.2, apply: function (p) { drawYears(p); } }
+    ];
+    for (var i = 0; i < sceneList.length; i++) {
+      var sc = sceneList[i];
+      if (!sc.el) continue;
+      var p = progressOf(sc.el);
+      sc.cur = p; sc.target = p; sc.from = p; sc.to = p; sc.t0 = 0; sc.done = true;
+    }
+  }
 
-    ScrollTrigger.create({
-      trigger: sections.arm, start: 'top top', end: 'bottom bottom', scrub: 0.25,
-      onUpdate: function (self) { setArm(self.progress); }
-    });
-    ScrollTrigger.create({
-      trigger: sections.belt, start: 'top top', end: 'bottom bottom', scrub: 0.2,
-      onUpdate: function (self) { drawBelt(self.progress); }
-    });
-    ScrollTrigger.create({
-      trigger: sections.portal, start: 'top top', end: 'bottom bottom', scrub: 0.2,
-      onUpdate: function (self) { drawPortal(self.progress); }
-    });
-    ScrollTrigger.create({
-      trigger: sections.years, start: 'top top', end: 'bottom bottom', scrub: 0.2,
-      onUpdate: function (self) { drawYears(self.progress); }
-    });
-
-    // hero parallax: transform only (composited, no repaint)
-    gsap.to('.hero-bg', {
-      yPercent: 14, ease: 'none',
-      scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true }
-    });
-    gsap.to('.hero-inner', {
-      yPercent: -6, ease: 'none',
-      scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true }
-    });
+  /* hero parallax: transform only (same 14% / -6% over the hero scroll range) */
+  function initHeroParallax() {
+    if (!useMotion) return;
+    var bg = document.querySelector('.hero-bg');
+    var inner = document.querySelector('.hero-inner');
+    if (bg) heroBgY = gsap.quickSetter(bg, 'yPercent');
+    if (inner) heroInnerY = gsap.quickSetter(inner, 'yPercent');
   }
 
   var resizeTimer = 0;
   function doResize() {
     resizeCanvas();
+    measureScroll();
+    measureGeo();
     measureBelt();
     buildRollers();
     measureRail();
     lastArmKey = '';
     lastBeltDeg = -1;
-    if (useMotion) ScrollTrigger.refresh();
-    else updateChrome();
+    lastArmP = -1;
+    lastHeroP = -1;
+    if (!useMotion) updateChrome();
+    wake();
   }
   function onResize() {
     clearTimeout(resizeTimer);
@@ -954,6 +1078,9 @@
   /* ------------------------------------------------------------------- INIT */
   buildMarks();
   resizeCanvas();
+  measureScroll();
+  measureGeo();
+  curY = window.scrollY;
   measureBelt();
   buildRollers();
   initSmoothScroll();
@@ -965,7 +1092,8 @@
   if ('IntersectionObserver' in window && sections.arm) {
     var armIO = new IntersectionObserver(function (entries) {
       armVisible = entries[0].isIntersecting;
-    }, { rootMargin: '12% 0px' });
+      if (armVisible) wake();
+    }, { rootMargin: '0px' });
     armIO.observe(sections.arm);
   } else {
     armVisible = true;
@@ -973,7 +1101,8 @@
 
   initIntro();
   initReveals();
-  initGSAPScroll();
+  initScenes();
+  initHeroParallax();
   initCursor();
   initMagnetic();
 
@@ -983,21 +1112,25 @@
   drawPortal(progressOf(sections.portal));
   drawYears(progressOf(sections.years));
 
-  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('scroll', onScrollEvent, { passive: true });
   window.addEventListener('resize', onResize);
   window.addEventListener('load', function () {
+    measureScroll();
+    measureGeo();
     measureBelt();
     measureRail();
-    if (useMotion) ScrollTrigger.refresh();
     updateChrome();
+    wake();
   });
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function () {
+      measureScroll();
+      measureGeo();
       measureBelt();
       measureRail();
-      if (useMotion) ScrollTrigger.refresh();
+      wake();
     });
   }
 
-  requestAnimationFrame(frame);
+  wake();
 })();
