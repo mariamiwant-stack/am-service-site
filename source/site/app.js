@@ -339,20 +339,36 @@
     bgKey = L.key;
   }
 
+  /* #line scene timeline: ONE pass — the gripper waits at the pickup point, takes the
+     box, carries it to the pallet, sweeps the ten slots bottom-to-top, lifts and returns. */
+  var A_GRAB = 0.06;   // grab starts
+  var A_LIFT = 0.16;   // box lifted to travel height
+  var A_OVER = 0.27;   // box is above the first slot
+  var A_PUT0 = 0.34;   // first slot placed
+  var A_TOP = 0.86;    // top slot placed
+  var A_UP = 0.93;     // gripper lifted off the stack; then return to the pickup point
+
   function setArm(p) {
     armP = clamp(p, 0, 1);
     if (!armCount) return;
-    var N = 10, COLS = 2;
-    var k = armP >= 1 ? N - 1 : Math.min(N - 1, Math.floor(armP * N));
-    var t = armP >= 1 ? 1 : armP * N - k;
-    var cnt = armP >= 1 ? N : k + (t >= 0.84 ? 1 : 0);
-    var layerNo = clamp(Math.floor(k / COLS) + 1, 1, 5);
-    var activeStep;
-    if (armP >= 1) activeStep = 3;
-    else if (t < 0.28) activeStep = 0;
-    else if (t < 0.42) activeStep = 1;
-    else if (t < 0.84) activeStep = 2;
-    else activeStep = 3;
+    var N = 10;
+    var cnt = 0, layerNo = 1, activeStep = 0;
+    if (armP < A_GRAB) {
+      activeStep = 0;
+    } else if (armP < A_LIFT) {
+      activeStep = 1;
+    } else if (armP < A_TOP) {
+      activeStep = 2;
+      if (armP >= A_PUT0) {
+        var sw = (armP - A_PUT0) / (A_TOP - A_PUT0) * (N - 1);
+        cnt = Math.min(N, Math.floor(sw) + 1);
+        layerNo = clamp(Math.floor(cnt / 2) + 1, 1, 5);
+      }
+    } else {
+      activeStep = 3;
+      cnt = N;
+      layerNo = 5;
+    }
     var key = cnt + '|' + layerNo + '|' + activeStep;
     if (key === lastArmKey) return;
     lastArmKey = key;
@@ -384,9 +400,6 @@
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(bgCanvas, 0, 0, W, H);
 
-    var k = p >= 1 ? N - 1 : Math.min(N - 1, Math.floor(p * N));
-    var t = p >= 1 ? 1 : p * N - k;
-
     // rollers: pre-rendered disc + batched spokes (no per-roller save/rotate)
     var beltDist = reduce ? 40 : time * 0.045;
     var rad = 13 * s;
@@ -407,7 +420,7 @@
 
     // pickup sensor beam
     ctx.save();
-    ctx.strokeStyle = (t >= 0.28 && t < 0.42) ? 'rgba(255,90,26,0.8)' : 'rgba(255,90,26,0.26)';
+    ctx.strokeStyle = (p >= A_GRAB && p < A_LIFT) ? 'rgba(255,90,26,0.8)' : 'rgba(255,90,26,0.26)';
     ctx.lineWidth = 1.4 * s;
     beamDash[0] = 5 * s; beamDash[1] = 5 * s;
     ctx.setLineDash(beamDash);
@@ -424,37 +437,69 @@
     }
 
     var ax = pickX, ay = beltY - boxH / 2;
-    var dxS = slotX(k, palletX, boxW, s);
-    var dyS = slotY(k, groundY, palletH, boxH);
+    var sx0 = slotX(0, palletX, boxW, s), sy0 = slotY(0, groundY, palletH, boxH);
+    var sx9 = slotX(N - 1, palletX, boxW, s), sy9 = slotY(N - 1, groundY, palletH, boxH);
+    var carrying = false;
+    var placed = 0;
 
-    if (t < 0.28) {
-      var pux, puy;
-      if (k === 0) { pux = ax; puy = ay; } else { pux = slotX(k - 1, palletX, boxW, s); puy = yHigh; }
-      var u = smooth(t / 0.28);
-      tipX = lerp(pux, ax, u);
-      tipY = lerp(puy, ay, u) - Math.sin(u * Math.PI) * 28 * s;
-    } else if (t < 0.42) {
-      var u1 = smooth((t - 0.28) / 0.14);
+    if (p < A_GRAB) {
+      // 01 · supply: the gripper waits over the pickup point
+      tipX = ax; tipY = ay;
+    } else if (p < A_LIFT) {
+      // 02 · vacuum grab and lift the box off the conveyor
+      var u1 = smooth((p - A_GRAB) / (A_LIFT - A_GRAB));
       tipX = ax;
       tipY = lerp(ay, yHigh, u1);
-    } else if (t < 0.62) {
-      var u2 = smooth((t - 0.42) / 0.2);
-      var cxp = (ax + dxS) / 2, cyp = yHigh - 46 * s;
+      carrying = true;
+    } else if (p < A_OVER) {
+      // 03 · carry the box above the first slot
+      var u2 = smooth((p - A_LIFT) / (A_OVER - A_LIFT));
+      var cxp = (ax + sx0) / 2, cyp = yHigh - 46 * s;
       var a1 = (1 - u2) * (1 - u2), a2 = 2 * (1 - u2) * u2, a3 = u2 * u2;
-      tipX = a1 * ax + a2 * cxp + a3 * dxS;
+      tipX = a1 * ax + a2 * cxp + a3 * sx0;
       tipY = a1 * yHigh + a2 * cyp + a3 * yHigh;
-    } else if (t < 0.84) {
-      var u3 = smooth((t - 0.62) / 0.22);
-      tipX = dxS;
-      tipY = lerp(yHigh, dyS, u3);
+      carrying = true;
+    } else if (p < A_PUT0) {
+      // 03 · lower the first box into the bottom slot
+      var u3 = smooth((p - A_OVER) / (A_PUT0 - A_OVER));
+      tipX = sx0;
+      tipY = lerp(yHigh, sy0, u3);
+      carrying = true;
+    } else if (p < A_TOP) {
+      // 03 · one sweep up the stack: slot after slot, layer after layer
+      var usw = (p - A_PUT0) / (A_TOP - A_PUT0) * (N - 1);
+      var wj = Math.min(N - 2, Math.floor(usw));
+      var wf = usw - wj;
+      var wx0 = slotX(wj, palletX, boxW, s), wy0 = slotY(wj, groundY, palletH, boxH);
+      var wx1 = slotX(wj + 1, palletX, boxW, s), wy1 = slotY(wj + 1, groundY, palletH, boxH);
+      var wcy = Math.min(wy0, wy1) - boxH * 1.12;
+      if (wf < 0.22) {
+        tipX = wx0;
+        tipY = lerp(wy0, wcy, smooth(wf / 0.22));
+      } else if (wf < 0.78) {
+        tipX = lerp(wx0, wx1, smooth((wf - 0.22) / 0.56));
+        tipY = wcy;
+      } else {
+        tipX = wx1;
+        tipY = lerp(wcy, wy1, smooth((wf - 0.78) / 0.22));
+      }
+      carrying = true;
+      placed = Math.min(N, Math.floor(usw) + 1);
+    } else if (p < A_UP) {
+      // 04 · lift the gripper off the finished stack
+      var u4 = smooth((p - A_TOP) / (A_UP - A_TOP));
+      tipX = sx9;
+      tipY = lerp(sy9, yHigh, u4);
+      placed = N;
     } else {
-      var u4 = smooth((t - 0.84) / 0.16);
-      tipX = dxS;
-      tipY = lerp(dyS, yHigh, u4);
+      // 04 · return to the pickup point
+      var u5 = smooth((p - A_UP) / (1 - A_UP));
+      tipX = lerp(sx9, ax, u5);
+      tipY = lerp(yHigh, ay, u5) - Math.sin(u5 * Math.PI) * 28 * s;
+      placed = N;
     }
 
     // placed boxes
-    var placed = p >= 1 ? N : k + (t >= 0.84 ? 1 : 0);
     var nPlaced = Math.min(placed, N);
     for (var i = 0; i < nPlaced; i++) {
       drawArmBox(slotX(i, palletX, boxW, s), slotY(i, groundY, palletH, boxH), undefined, boxW, boxH, s);
@@ -555,7 +600,7 @@
     ctx.fillRect(gx + boxW * 0.52 - 8 * s, barY - 3 * s, 8 * s, 7 * s);
 
     // carried box
-    if (t >= 0.28 && t < 0.84) {
+    if (carrying) {
       drawArmBox(tipX, tipY, undefined, boxW, boxH, s);
       ctx.fillStyle = PAL.cup;
       ctx.fillRect(tipX - boxW * 0.34, barY + 4 * s, 8 * s, 5 * s);
