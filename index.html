@@ -1783,6 +1783,7 @@ html.has-smooth{scroll-behavior:auto}
   var lastProg = -1;
   var lastArmT = 0;
   var lastArmP = -1;
+  var lastTick = 0;
 
   function wake() {
     if (!raf) raf = requestAnimationFrame(tick);
@@ -1806,6 +1807,8 @@ html.has-smooth{scroll-behavior:auto}
 
   function tick(now) {
     raf = 0;
+    var fdt = lastTick ? Math.min(0.05, Math.max(0.001, (now - lastTick) / 1000)) : 0.016;
+    lastTick = now;
     var y;
     // 0. native-scroll sync (keyboard / scrollbar): read the real offset once, before any writes
     if (ss.enabled && ss.checkNative) {
@@ -1853,19 +1856,20 @@ html.has-smooth{scroll-behavior:auto}
     }
     // 3. progress bar, rail, (non-GSAP scenes) — cached geometry
     updateChrome(y);
-    // 3b. scroll scenes: target from cached geometry, expo-out chase (same feel as GSAP scrub)
+    // 3b. scroll scenes: target from cached geometry; frame-rate independent chase.
+    // The step must keep moving while the target itself changes every frame (continuous
+    // wheel scroll): a tween restarted on each target change stays frozen at frac 0.
     var scenesBusy = false;
     for (var si = 0; si < sceneList.length; si++) {
       var sc = sceneList[si];
       if (!sc.el) continue;
-      var tp = progressOf(sc.el);
-      if (tp !== sc.target) { sc.target = tp; sc.from = sc.cur; sc.to = tp; sc.t0 = now; sc.done = false; }
-      if (!sc.done) {
-        var frac = (now - sc.t0) / (sc.dur * 1000);
-        if (frac >= 1) { sc.cur = sc.to; sc.done = true; }
-        else sc.cur = sc.from + (sc.to - sc.from) * (1 - Math.pow(2, -10 * frac));
+      sc.target = progressOf(sc.el);
+      var sd = sc.target - sc.cur;
+      if (sd !== 0) {
+        sc.cur += sd * (1 - Math.exp(-fdt / sc.tau));
+        if (Math.abs(sc.target - sc.cur) < 0.0004) sc.cur = sc.target;
         sc.apply(sc.cur);
-        if (!sc.done) scenesBusy = true;
+        if (sc.cur !== sc.target) scenesBusy = true;
       }
     }
     // 3c. hero parallax (transform only, no ScrollTrigger)
@@ -1908,22 +1912,23 @@ html.has-smooth{scroll-behavior:auto}
       .from('.hero-specs > div', { opacity: 0, y: 16, duration: 0.65, stagger: 0.07 }, 0.65);
   }
 
-  /* scroll scenes: progress target comes from cached geometry; the chase uses the same
-     expo-out easing GSAP applies to its scrub tween (duration = former scrub value) */
+  /* scroll scenes: progress target comes from cached geometry; the chase is a
+     frame-rate independent exponential approach (tau = time constant, seconds).
+     Unlike a restarted tween it keeps moving while the scroll is continuous. */
   var sceneList = [];
   function initScenes() {
     if (!useMotion) return;
     sceneList = [
-      { el: sections.arm, dur: 0.25, apply: function (p) { setArm(p); } },
-      { el: sections.belt, dur: 0.2, apply: function (p) { drawBelt(p); } },
-      { el: sections.portal, dur: 0.2, apply: function (p) { drawPortal(p); } },
-      { el: sections.years, dur: 0.2, apply: function (p) { drawYears(p); } }
+      { el: sections.arm, tau: 0.09, apply: function (p) { setArm(p); } },
+      { el: sections.belt, tau: 0.09, apply: function (p) { drawBelt(p); } },
+      { el: sections.portal, tau: 0.09, apply: function (p) { drawPortal(p); } },
+      { el: sections.years, tau: 0.09, apply: function (p) { drawYears(p); } }
     ];
     for (var i = 0; i < sceneList.length; i++) {
       var sc = sceneList[i];
       if (!sc.el) continue;
       var p = progressOf(sc.el);
-      sc.cur = p; sc.target = p; sc.from = p; sc.to = p; sc.t0 = 0; sc.done = true;
+      sc.cur = p; sc.target = p;
     }
   }
 
