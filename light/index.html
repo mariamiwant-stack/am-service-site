@@ -168,27 +168,27 @@ section[id]{scroll-margin-top:var(--nav-h)}
 
 /* years */
 .years{height:330vh;background:var(--ink)}
-.years-sticky{position:sticky;top:0;height:100svh;overflow:hidden;display:flex;flex-direction:column;padding:calc(var(--nav-h) + 2vh) clamp(18px,4.5vw,64px) 4vh}
+.years-sticky{position:sticky;top:0;height:100svh;overflow:hidden;display:flex;flex-direction:column;padding:calc(var(--nav-h) + 2.5vh) clamp(20px,5vw,84px) 5vh}
 .years-head{display:flex;justify-content:space-between;align-items:center}
 .years-note{color:var(--steel)}
-.years-main{flex:1;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:4vw;align-items:center;min-height:0}
+.years-main{flex:1;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,4.2vw,96px);align-items:center;min-height:0}
 .years-big{font-family:var(--f-d);font-weight:700;font-size:var(--t-years);line-height:.82;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--paper)}
 .years-big span{display:block}
-.years-big::after{content:"";display:block;width:34%;height:6px;background:var(--signal);margin-top:2vh}
+.years-big::after{content:"";display:block;width:26%;height:4px;background:var(--signal);margin-top:clamp(14px,2.6vh,28px)}
 .years-list{list-style:none;display:flex;flex-direction:column}
-.years-list li{display:grid;grid-template-columns:72px 1fr;gap:16px;padding:14px 0;border-top:1px solid var(--line);opacity:.34;transition:opacity .35s}
+.years-list li{display:grid;grid-template-columns:72px 1fr;gap:16px;padding:clamp(14px,2vh,24px) 0;border-top:1px solid var(--line);opacity:.26;transition:opacity .35s}
 .years-list li:last-child{border-bottom:1px solid var(--line)}
 .years-list li b{font-family:var(--f-m);font-size:var(--t-mono-l);letter-spacing:.08em;color:var(--steel);padding-top:3px}
-.years-list li h3{font-size:var(--t-display-s);margin-bottom:6px}
-.years-list li p{font-size:var(--t-body-s);line-height:1.5;color:var(--steel);max-width:54ch}
+.years-list li h3{font-size:var(--t-display-s);margin-bottom:9px}
+.years-list li p{font-size:var(--t-body-s);line-height:1.58;color:var(--steel);max-width:54ch}
 .years-list li.on{opacity:1}
 .years-list li.on b{color:var(--signal)}
-.years-rail{position:relative;height:34px;margin-top:1.5vh;border-top:1px solid var(--line2)}
+.years-rail{position:relative;height:40px;margin-top:2.4vh;border-top:1px solid var(--line2)}
 .years-fill{position:absolute;left:0;top:-1px;height:2px;width:100%;background:var(--signal);transform:scaleX(0);transform-origin:0 50%;will-change:transform}
 .years-marks{position:absolute;inset:0}
-.years-marks i{position:absolute;top:0;width:1px;height:14px;background:var(--steel)}
+.years-marks i{position:absolute;top:0;width:1px;height:16px;background:var(--steel)}
 .years-marks i.done{background:var(--signal)}
-.years-marks i b{position:absolute;top:18px;left:0;transform:translateX(-50%);font-family:var(--f-m);font-size:var(--t-mono);font-style:normal;letter-spacing:.08em;color:var(--dim)}
+.years-marks i b{position:absolute;top:24px;left:0;transform:translateX(-50%);font-family:var(--f-m);font-size:var(--t-mono);font-style:normal;letter-spacing:.08em;color:var(--dim)}
 .years-marks i.done b{color:var(--paper)}
 
 /* generic section head */
@@ -307,10 +307,11 @@ section[id]{scroll-margin-top:var(--nav-h)}
   .eq p{line-height:1.42}
   .eq-spec{padding-top:8px}
 }
-@media (max-width:1100px){
+@media (max-width:1299px),(max-height:879px){
   .years-list li:not(.on){display:none}
-  .years-list li{border-top:0;opacity:1;padding:8px 0}
+  .years-list li{border-top:0;opacity:1;padding:clamp(14px,2.4vh,26px) 0;grid-template-columns:76px 1fr;gap:22px}
   .years-list li.on{border-top:1px solid var(--line)}
+  .years-list li p{max-width:50ch}
 }
 @media (max-width:980px){
   :root{
@@ -329,9 +330,9 @@ section[id]{scroll-margin-top:var(--nav-h)}
   .pr,.pr-wide{grid-column:span 1}
   .pr-wide{grid-column:span 2}
   .free-grid,.contact-grid{grid-template-columns:1fr}
-  .years-main{grid-template-columns:1fr;gap:14px;align-content:center}
+  .years-main{grid-template-columns:1fr;gap:clamp(22px,4.2vh,48px);align-content:center}
   .years-list li:not(.on){display:none}
-  .years-list li{border-top:0;opacity:1;padding:8px 0}
+  .years-list li{border-top:0;opacity:1;padding:clamp(14px,2.4vh,26px) 0;grid-template-columns:72px 1fr;gap:16px}
   .years-list li.on{border-top:1px solid var(--line)}
 }
 @media (max-width:760px){
